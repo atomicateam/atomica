@@ -1141,7 +1141,7 @@ class ProgramSet(NamedItem):
 
         return {(covout.par, covout.pop): covout.get_outcome(prop_coverage) for covout in self.covouts.values()}
 
-    def sample(self, constant: bool = True):
+    def sample(self, constant: bool = True, rng_sampler=None):
         """
         Perturb programs based on uncertainties
 
@@ -1152,15 +1152,17 @@ class ProgramSet(NamedItem):
 
         :param constant: If True, time series will be perturbed by a single constant offset. If False,
                          an different perturbation will be applied to each time specific value independently.
+        :param rng_sampler: Optionally, a ``numpy.random.Generator`` to draw the perturbations from, so that sampling
+                            can be reproduced. If ``None``, numpy's global random state is used.
         :return: A new ``ProgramSet`` with values perturbed by sampling
 
         """
 
         new = sc.dcp(self)
         for prog in new.programs.values():
-            prog.sample(constant)
+            prog.sample(constant, rng_sampler=rng_sampler)
         for covout in new.covouts.values():
-            covout.sample()
+            covout.sample(rng_sampler=rng_sampler)
         return new
 
 
@@ -1221,7 +1223,7 @@ class Program(NamedItem):
         """
         return "/year" not in self.unit_cost.units
 
-    def sample(self, constant: bool) -> None:
+    def sample(self, constant: bool, rng_sampler=None) -> None:
         """
         Perturb program values based on uncertainties
 
@@ -1231,13 +1233,15 @@ class Program(NamedItem):
 
         :param constant: If True, time series will be perturbed by a single constant offset. If False,
                          an different perturbation will be applied to each time specific value independently.
+        :param rng_sampler: Optionally, a ``numpy.random.Generator`` to draw the perturbations from, so that sampling
+                            can be reproduced. If ``None``, numpy's global random state is used.
         """
 
-        self.spend_data = self.spend_data.sample(constant)
-        self.unit_cost = self.unit_cost.sample(constant)
-        self.capacity_constraint = self.capacity_constraint.sample(constant)
-        self.saturation = self.saturation.sample(constant)
-        self.coverage = self.coverage.sample(constant)
+        self.spend_data = self.spend_data.sample(constant, rng_sampler=rng_sampler)
+        self.unit_cost = self.unit_cost.sample(constant, rng_sampler=rng_sampler)
+        self.capacity_constraint = self.capacity_constraint.sample(constant, rng_sampler=rng_sampler)
+        self.saturation = self.saturation.sample(constant, rng_sampler=rng_sampler)
+        self.coverage = self.coverage.sample(constant, rng_sampler=rng_sampler)
 
     def __repr__(self):
         output = sc.prepr(self)
@@ -1397,7 +1401,7 @@ class Covout:
 
         return len(self.progs)
 
-    def sample(self) -> None:
+    def sample(self, rng_sampler=None) -> None:
         """
         Perturb the values entered in the databook
 
@@ -1405,17 +1409,23 @@ class Covout:
         that do not vary over time - therefore, :meth:`Covout.sample()` does not have a ``constant``
         argument.
 
+        :param rng_sampler: Optionally, a ``numpy.random.Generator`` to draw the perturbations from, so that sampling
+                            can be reproduced. If ``None``, numpy's global random state is used.
+
         """
 
         if self.sigma is None:
             return
 
+        if rng_sampler is None:
+            rng_sampler = np.random
+
         for k, v in self.progs.items():
-            self.progs[k] = v + self.sigma * np.random.randn(1)[0]
+            self.progs[k] = v + self.sigma * rng_sampler.standard_normal(1)[0]
         # Perturb the interactions
         if self._interactions:
             for k, v in self.interactions.items():
-                self.interactions[k] = v + self.sigma * np.random.randn(1)[0]
+                self.interactions[k] = v + self.sigma * rng_sampler.standard_normal(1)[0]
             tokens = ["%s=%.4f" % ("+".join(k), v) for k, v in self.interactions.items()]
             self.imp_interaction = ",".join(tokens)
 

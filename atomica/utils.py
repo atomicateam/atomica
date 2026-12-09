@@ -595,7 +595,7 @@ class TimeSeries:
         interpolator = method(t1, v1, **kwargs)
         return interpolator(t2)
 
-    def sample(self, constant=True):
+    def sample(self, constant=True, rng_sampler=None):
         """
         Return a sampled copy of the TimeSeries
 
@@ -604,6 +604,8 @@ class TimeSeries:
 
         :param constant: If True, time series will be perturbed by a single constant offset. If False,
                          an different perturbation will be applied to each time specific value independently.
+        :param rng_sampler: Optionally, a ``numpy.random.Generator`` to draw the perturbations from, so that sampling
+                            can be reproduced. If ``None``, numpy's global random state (``np.random``) is used.
         :return: A copied ``TimeSeries`` with perturbed values
 
         """
@@ -611,9 +613,12 @@ class TimeSeries:
         if self._sampled:
             raise Exception("Sampling has already been performed - can only sample once")
 
+        if rng_sampler is None:
+            rng_sampler = np.random
+
         new = self.copy()
         if self.sigma is not None:
-            delta = self.sigma * np.random.randn(1)[0]
+            delta = self.sigma * rng_sampler.standard_normal(1)[0]
             if self.assumption is not None:
                 new.assumption += delta
 
@@ -622,7 +627,7 @@ class TimeSeries:
                 new.vals = [v + delta for v in new.vals]
             else:
                 # Sample again for each data point
-                for i, (v, delta) in enumerate(zip(new.vals, self.sigma * np.random.randn(len(new.vals)))):
+                for i, (v, delta) in enumerate(zip(new.vals, self.sigma * rng_sampler.standard_normal(len(new.vals)))):
                     new.vals[i] = v + delta
 
         # Sampling flag only needs to be set if the TimeSeries had data to change

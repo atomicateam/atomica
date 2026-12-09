@@ -515,7 +515,7 @@ class Project(NamedItem):
 
         return result
 
-    def run_sampled_sims(self, parset, progset=None, progset_instructions=None, result_names=None, n_samples: int = 1, parallel=False, max_attempts=None, num_workers=None) -> list:
+    def run_sampled_sims(self, parset, progset=None, progset_instructions=None, result_names=None, n_samples: int = 1, parallel=False, max_attempts=None, num_workers=None, rand_seed=None, start_sample: int = 0) -> list:
         """
         Run sampled simulations
 
@@ -539,6 +539,14 @@ class Project(NamedItem):
         :param parallel: If True, run simulations in parallel (on Windows, must have ``if __name__ == '__main__'`` gating the calling code)
         :param max_attempts: Number of retry attempts for bad initializations
         :param num_workers: If ``parallel`` is True, this determines the number of parallel workers to use (default is usually number of CPUs)
+        :param rand_seed: Optionally, a seed (anything accepted by ``numpy.random.default_rng``, typically an integer) to make the
+                          samples reproducible. Each sample gets its own random number generator, seeded from a sequence of seeds
+                          derived from ``rand_seed``, so the samples are the same whether they are run serially or in parallel.
+                          If ``None``, numpy's global random state is used, as in previous versions.
+        :param start_sample: Index of the first sample to generate from the sequence defined by ``rand_seed``. Sample ``i`` is the same
+                             regardless of how many samples are run in one call, so a large set of samples can be run in chunks
+                             (e.g. ``start_sample=0, n_samples=500`` and ``start_sample=500, n_samples=500`` give the same samples as
+                             ``n_samples=1000``) or one at a time. Requires ``rand_seed``.
         :return: A list of Results that can be passed to `Ensemble.update()`. If multiple instructions are provided, the return value of this
                  function will be a list of lists, where the inner list iterates over different instructions for the same parset/progset samples.
                  It is expected in that case that the Ensemble's mapping function would take in a list of results
@@ -546,6 +554,17 @@ class Project(NamedItem):
         """
 
         assert (not progset) == (not progset_instructions), "If running with programs, both a progset and instructions must be provided"
+
+        if start_sample < 0:
+            raise ValueError("start_sample must be non-negative")
+        if start_sample and rand_seed is None:
+            raise ValueError("start_sample can only be used together with rand_seed")
+
+        if rand_seed is None:
+            sample_seeds = [None] * n_samples  # Use numpy's global random state
+        else:
+            # Draw the whole sequence up to the last requested sample, so that sample i always gets the same seed
+            sample_seeds = list(np.random.default_rng(rand_seed).integers(int(1e15), size=start_sample + n_samples)[start_sample:])
 
         parset = self.parset(parset)
         progset = self.progset(progset) if progset is not None else None
@@ -563,16 +582,16 @@ class Project(NamedItem):
         show_progress = n_samples > 1 and logger.getEffectiveLevel() <= logging.INFO
 
         if parallel:
-            fcn = functools.partial(_run_sampled_sim, proj=self, parset=parset, progset=progset, progset_instructions=progset_instructions, result_names=result_names, max_attempts=max_attempts)
-            results = parallel_progress(fcn, n_samples, show_progress=show_progress, num_workers=num_workers)
+            fcn = functools.partial(_run_seeded_sampled_sim, proj=self, parset=parset, progset=progset, progset_instructions=progset_instructions, result_names=result_names, max_attempts=max_attempts)
+            results = parallel_progress(fcn, sample_seeds, show_progress=show_progress, num_workers=num_workers)
         elif show_progress:
             # Print the progress bar if the logging level was INFO or lower
             # This means that the user can still set the logging level higher e.g. WARNING to suppress output from Atomica in general
             # (including any progress bars)
             with Quiet():
-                results = [_run_sampled_sim(self, parset, progset, progset_instructions, result_names, max_attempts=max_attempts) for _ in tqdm.trange(n_samples)]
+                results = [_run_sampled_sim(self, parset, progset, progset_instructions, result_names, max_attempts=max_attempts, rng_sampler=seed) for seed in tqdm.tqdm(sample_seeds)]
         else:
-            results = [_run_sampled_sim(self, parset, progset, progset_instructions, result_names, max_attempts=max_attempts) for _ in range(n_samples)]
+            results = [_run_sampled_sim(self, parset, progset, progset_instructions, result_names, max_attempts=max_attempts, rng_sampler=seed) for seed in sample_seeds]
 
         return results
 
@@ -745,7 +764,23 @@ class Project(NamedItem):
         self.__dict__ = P.__dict__
 
 
-def _run_sampled_sim(proj, parset, progset, progset_instructions: list, result_names: list, max_attempts: int = None):
+def _run_seeded_sampled_sim(seed, **kwargs):
+    """
+    Run a sampled simulation with the seed as the first positional argument
+
+    This allows :func:`parallel_progress` to map over a list of per-sample seeds while the
+    other arguments are bound with ``functools.partial``.
+
+    :param seed: Seed for this sample, passed to :func:`_run_sampled_sim` as ``rng_sampler``
+    :param kwargs: Other arguments for :func:`_run_sampled_sim`
+    :return: Output of :func:`_run_sampled_sim`
+
+    """
+
+    return _run_sampled_sim(rng_sampler=seed, **kwargs)
+
+
+def _run_sampled_sim(proj, parset, progset, progset_instructions: list, result_names: list, max_attempts: int = None, rng_sampler=None):
     """
     Internal function to run simulation with sampling
 
@@ -766,6 +801,9 @@ def _run_sampled_sim(proj, parset, progset, progset_instructions: list, result_n
     :param progset_instructions: A list of instructions to run against a single sample
     :param result_names: A list of result names (strings)
     :param max_attempts: Maximum number of sampling attempts before raising an error
+    :param rng_sampler: Optionally, a seed or ``numpy.random.Generator`` for this sample. Each attempt draws from its own
+                        generator, seeded from a sequence derived from ``rng_sampler``, so the first attempt does not depend
+                        on ``max_attempts``. If ``None``, numpy's global random state is used.
     :return: A list of results that either contains 1 result, or the same number of results as instructions
 
     """
@@ -775,15 +813,18 @@ def _run_sampled_sim(proj, parset, progset, progset_instructions: list, result_n
     if max_attempts is None:
         max_attempts = 50
 
+    if rng_sampler is not None:
+        attempt_seeds = np.random.default_rng(rng_sampler).integers(int(1e15), size=max_attempts)
+
     attempts = 0
     while attempts < max_attempts:
         try:
+            rng_attempt = None if rng_sampler is None else np.random.default_rng(attempt_seeds[attempts])
+            sampled_parset = parset.sample(rng_sampler=rng_attempt)
             if progset:
-                sampled_parset = parset.sample()
-                sampled_progset = progset.sample()
+                sampled_progset = progset.sample(rng_sampler=rng_attempt)
                 results = [proj.run_sim(parset=sampled_parset, progset=sampled_progset, progset_instructions=x, result_name=y) for x, y in zip(progset_instructions, result_names)]
             else:
-                sampled_parset = parset.sample()
                 results = [proj.run_sim(parset=sampled_parset, result_name=y) for y in result_names]
             return results
         except BadInitialization:
