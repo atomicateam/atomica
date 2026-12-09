@@ -91,8 +91,8 @@ def vector_max(*args):
 supported_functions = {"max": vector_max, "min": vector_min, "exp": np.exp, "floor": np.floor, "SRC_POP_AVG": None, "TGT_POP_AVG": None, "SRC_POP_SUM": None, "TGT_POP_SUM": None, "STITCH_AVG": None, "STITCH_SUM": None, "pi": np.pi, "cos": np.cos, "sin": np.sin, "sqrt": np.sqrt, "ln": np.log, "rand": np.random.rand, "randn": np.random.randn, "sdiv": sdiv}
 
 # Only these AST node types may appear in a parsed function. Anything else - attribute access, subscripts,
-# comprehensions, lambdas, assignment expressions, keyword or starred arguments, etc. - is rejected. The
-# operator nodes and the Load context are listed because the visitor descends into them.
+# comprehensions, lambdas, assignment expressions, keyword or starred arguments, bitwise operators, etc. - is
+# rejected. The operator nodes and the Load context are listed because the visitor descends into them.
 _ALLOWED_NODES = (
     ast.Expression,
     ast.BinOp,
@@ -103,11 +103,23 @@ _ALLOWED_NODES = (
     ast.Constant,
     ast.Name,
     ast.Call,
-    ast.operator,
-    ast.unaryop,
-    ast.boolop,
-    ast.cmpop,
     ast.Load,
+    # Operators. Division is not listed because _DivTransformer has already replaced it with calls to sdiv
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Pow,
+    ast.UAdd,
+    ast.USub,
+    ast.Not,
+    ast.And,
+    ast.Or,
+    ast.Eq,
+    ast.NotEq,
+    ast.Lt,
+    ast.LtE,
+    ast.Gt,
+    ast.GtE,
 )
 
 
@@ -146,6 +158,8 @@ class _FunctionVisitor(ast.NodeVisitor):
     normalised, so it cannot be bypassed by alternative spellings of a name (e.g. fullwidth
     characters that NFKC-normalise to ``_``). Failures raise ``ValueError`` rather than using
     ``assert``, so the checks remain in place when Python runs with ``-O``.
+
+    The visitor also converts numeric constants in the tree to floats (see ``visit_Constant``).
     """
 
     def __init__(self, fcn_str):
@@ -165,6 +179,16 @@ class _FunctionVisitor(ast.NodeVisitor):
         if not isinstance(node, _ALLOWED_NODES):
             self._reject(node, type(node).__name__)
         super().generic_visit(node)
+
+    def visit_Constant(self, node):
+        # Only numbers are allowed, and they are converted to floats. Unlike Python integers, floats cannot grow without
+        # bound, so a function such as '9**9**9' overflows immediately rather than hanging while it computes a huge integer
+        if type(node.value) not in (int, float):
+            self._reject(node, f"A constant of type '{type(node.value).__name__}'")
+        try:
+            node.value = float(node.value)
+        except OverflowError:
+            self._reject(node, "A number too large to represent")
 
     def visit_Name(self, node):
         if not isinstance(node.ctx, ast.Load):
@@ -211,11 +235,12 @@ def parse_function(fcn_str: str) -> tuple:
     >>> fcn(2, 3)
     5
 
-    Note that for security, functions may only contain arithmetic, comparisons, conditional
-    expressions (``a if b else c``), numbers, variable names, and calls to a subset of functions.
-    These are mainly mathematical operations such as ``max`` or ``exp``. A full listing can be found
-    in ``function_parser.py``. Anything else, such as attribute access (``x.y``), indexing (``x[0]``)
-    or comprehensions, raises a ``ValueError``.
+    Note that for security, functions may only contain arithmetic (``+ - * / **``), comparisons,
+    ``and``/``or``/``not``, conditional expressions (``a if b else c``), numbers, variable names, and
+    calls to a subset of functions. These are mainly mathematical operations such as ``max`` or ``exp``.
+    A full listing can be found in ``function_parser.py``. Anything else, such as attribute access
+    (``x.y``), indexing (``x[0]``), strings, or comprehensions, raises a ``ValueError``. Numbers in the
+    function are treated as floats.
 
     A common usage pattern is to assemble a positional argument vector using the tuple of
     dependencies returned by ``parse_function``. For example:

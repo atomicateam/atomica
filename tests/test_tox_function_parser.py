@@ -63,11 +63,37 @@ def test_supported_functions(fcn_str, args, expected_deps, expected):
         "x[0:1]",
         "x__y",  # Double underscores are reserved for encoding ':'
         pytest.param("x" + "+x" * 1000, id="too_long"),
+        "'a' * 10",  # Constants other than numbers (#574)
+        "x + 'a'",
+        "True",
+        "None",
+        "1j",
+        pytest.param("1" + "0" * 400, id="too_large_number"),
+        "x % 2",  # Operators other than arithmetic, comparisons and and/or/not (#574)
+        "x // 2",
+        "1 << 10",
+        "x >> 1",
+        "x & y",
+        "x | y",
+        "x ^ y",
+        "~x",
+        "x @ y",
+        "x is y",
+        "x in y",
     ],
 )
 def test_unsupported_functions(fcn_str):
     with pytest.raises((ValueError, SyntaxError)):
         parse_function(fcn_str)
+
+
+def test_constants_are_floats():
+    # Numbers are converted to floats, so integer arithmetic cannot grow without bound (#574)
+    fcn, _ = parse_function("2 ** 3")
+    assert type(fcn()) is float
+    fcn, _ = parse_function("9**9**9")  # Would take a very long time to compute as an integer
+    with pytest.raises(OverflowError):
+        fcn()
 
 
 def test_unicode_dunder_bypass():
