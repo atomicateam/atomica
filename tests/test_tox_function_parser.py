@@ -1,0 +1,111 @@
+# Tests for the parameter function parser, including the restrictions on what a function may contain
+# (see https://github.com/atomicateam/atomica/issues/572)
+
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+import atomica as at
+from atomica.function_parser import parse_function
+
+FULLWIDTH_LOW_LINE = chr(0xFF3F)  # NFKC-normalises to "_" when Python parses an identifier
+
+
+@pytest.mark.parametrize(
+    "fcn_str, args, expected_deps, expected",
+    [
+        ("x+y", (2, 3), ("x", "y"), 5),
+        ("exp(x)+y**2", (0, 3), ("x", "y"), 10),
+        ("max(a,b,c)", (1, 5, 2), ("a", "b", "c"), 5),
+        ("min(x, 0.5)", (2,), ("x",), 0.5),
+        ("x/y", (0, 0), ("x", "y"), 0),  # Division uses sdiv, so 0/0 = 0
+        ("a*b - c + d/e", (2, 3, 1, 4, 2), ("a", "b", "c", "d", "e"), 7),
+        ("-x + 1.5e-1", (1,), ("x",), -0.85),
+        ("floor(x) + sqrt(y) + ln(z)", (2.7, 4, 1), ("x", "y", "z"), 4),
+        ("cos(pi*t)", (1,), ("t",), -1),
+        ("x if y > 0 else z", (1, 1, 2), ("y", "x", "z"), 1),
+        ("x if y > 0 and z < 1 else 0", (1, 1, 2), ("y", "z", "x"), 0),
+        ("x + x*x", (3,), ("x",), 12),  # Dependencies are deduplicated
+        ("par:flow * 2", (3,), ("par___flow",), 6),  # Flow rates are encoded as '___'
+        ("sus:inf + 1", (3,), ("sus___inf",), 4),
+    ],
+)
+def test_supported_functions(fcn_str, args, expected_deps, expected):
+    fcn, deps = parse_function(fcn_str)
+    assert deps == expected_deps
+    assert np.isclose(fcn(*args), expected)
+
+
+@pytest.mark.parametrize(
+    "fcn_str",
+    [
+        "x.y",  # Attribute access
+        "x.y + 1",
+        "sdiv.x",
+        "x[0]",  # Subscript
+        "[x for x in y]",  # Comprehensions
+        "(x for x in y)",
+        "{x for x in y}",
+        "[x, y]",  # Containers
+        "(x, y)",
+        "foo(x)",  # Calls to anything other than a supported function
+        "x(1)",
+        "max(x)(y)",
+        "'a'.upper()",
+        "max(x, key=y)",  # Keyword and starred arguments
+        "max(*x)",
+        "max(**x)",
+        "lambda x: x",  # These contain ':' so become syntax errors after ':' is encoded as '___'
+        "(y := 2)",
+        "{x: 1}",
+        "x[0:1]",
+        "x__y",  # Double underscores are reserved for encoding ':'
+        pytest.param("x" + "+x" * 1000, id="too_long"),
+    ],
+)
+def test_unsupported_functions(fcn_str):
+    with pytest.raises((ValueError, SyntaxError)):
+        parse_function(fcn_str)
+
+
+def test_unicode_dunder_bypass():
+    # Fullwidth low lines pass a raw-string check for "__" but become "__globals__" once parsed
+    fcn_str = f"sdiv._{FULLWIDTH_LOW_LINE}globals_{FULLWIDTH_LOW_LINE}"
+    assert "__" not in fcn_str
+    with pytest.raises(ValueError):
+        parse_function(fcn_str)
+
+
+def test_issue_572_exploit_is_rejected(monkeypatch):
+    # The proof of concept from issue #572, with a harmless payload. It must be rejected when it is
+    # parsed - before anything runs - so the payload never executes
+    import builtins
+
+    monkeypatch.delattr(builtins, "_atomica_issue_572", raising=False)
+    code = "import builtins; builtins._atomica_issue_572 = True"
+    U = FULLWIDTH_LOW_LINE
+    fcn_str = "[max(" + repr(code) + ", g) for g in [sdiv._" + U + "globals_" + U + "] " "for max in [g['_'+'_builtins_'+'_']['exec']]]"
+    assert "__" not in fcn_str and ":" not in fcn_str  # It passes the raw-string checks
+
+    with pytest.raises(ValueError):
+        parse_function(fcn_str)
+    assert not hasattr(builtins, "_atomica_issue_572")
+
+
+def test_checks_run_with_optimizations():
+    # The checks must not rely on 'assert', which is removed when Python runs with -O
+    code = "from atomica.function_parser import parse_function\n" "try:\n" "    parse_function('x.y')\n" "except ValueError:\n" "    print('rejected')\n"
+    result = subprocess.run([sys.executable, "-O", "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip().endswith("rejected")
+
+
+def test_code_names_cannot_contain_dots():
+    F = at.ProjectFramework(at.LIBRARY_PATH / "sir_framework.xlsx")
+    F._validate_names()  # Valid to begin with
+
+    par_name = F.pars.index[0]
+    F.pars = F.pars.rename(index={par_name: par_name + ".x"})
+    with pytest.raises(at.InvalidFramework):
+        F._validate_names()

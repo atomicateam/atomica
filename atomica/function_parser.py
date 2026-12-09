@@ -90,6 +90,26 @@ def vector_max(*args):
 # Only calls to functions in the dict below will be permitted
 supported_functions = {"max": vector_max, "min": vector_min, "exp": np.exp, "floor": np.floor, "SRC_POP_AVG": None, "TGT_POP_AVG": None, "SRC_POP_SUM": None, "TGT_POP_SUM": None, "STITCH_AVG": None, "STITCH_SUM": None, "pi": np.pi, "cos": np.cos, "sin": np.sin, "sqrt": np.sqrt, "ln": np.log, "rand": np.random.rand, "randn": np.random.randn, "sdiv": sdiv}
 
+# Only these AST node types may appear in a parsed function. Anything else - attribute access, subscripts,
+# comprehensions, lambdas, assignment expressions, keyword or starred arguments, etc. - is rejected. The
+# operator nodes and the Load context are listed because the visitor descends into them.
+_ALLOWED_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.IfExp,
+    ast.Constant,
+    ast.Name,
+    ast.Call,
+    ast.operator,
+    ast.unaryop,
+    ast.boolop,
+    ast.cmpop,
+    ast.Load,
+)
+
 
 class _DivTransformer(ast.NodeTransformer):
     """
@@ -119,7 +139,13 @@ class _DivTransformer(ast.NodeTransformer):
 
 class _FunctionVisitor(ast.NodeVisitor):
     """
-    Collects deduplicated dependency names and rejects unsupported calls
+    Validates a function AST against an allow-list and collects deduplicated dependency names
+
+    Parameter functions come from framework files, so this allow-list is what stops a framework
+    from running arbitrary code. It checks the parsed tree, in which identifiers have already been
+    normalised, so it cannot be bypassed by alternative spellings of a name (e.g. fullwidth
+    characters that NFKC-normalise to ``_``). Failures raise ``ValueError`` rather than using
+    ``assert``, so the checks remain in place when Python runs with ``-O``.
     """
 
     def __init__(self, fcn_str):
@@ -127,14 +153,30 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.dep_list = []
         self.seen = set()
 
+    def _reject(self, node, reason):
+        try:
+            source = ast.unparse(node)
+        except Exception:
+            source = type(node).__name__
+        raise ValueError(f"{reason} ('{source}') is not supported in functions (function was '{self.fcn_str}')")
+
+    def generic_visit(self, node):
+        # Every node without a dedicated visit_ method comes through here
+        if not isinstance(node, _ALLOWED_NODES):
+            self._reject(node, type(node).__name__)
+        super().generic_visit(node)
+
     def visit_Name(self, node):
+        if not isinstance(node.ctx, ast.Load):
+            self._reject(node, "Assigning to a name")
         if node.id not in supported_functions and node.id not in self.seen:
             self.seen.add(node.id)
             self.dep_list.append(node.id)
 
     def visit_Call(self, node):
-        assert isinstance(node.func, ast.Name) and node.func.id in supported_functions, f"Only calls to supported functions are allowed ({ast.unparse(node.func)} in {self.fcn_str} is not supported)"
-        self.generic_visit(node)
+        if not (isinstance(node.func, ast.Name) and node.func.id in supported_functions):
+            self._reject(node.func, "Calling something other than a supported function")
+        self.generic_visit(node)  # Keyword and starred arguments are rejected by generic_visit
 
 
 def _build_positional_function(dep_list, body):
@@ -169,9 +211,11 @@ def parse_function(fcn_str: str) -> tuple:
     >>> fcn(2, 3)
     5
 
-    Note that for security, only a subset of Python functions are allowed to be called. These
-    are mainly mathematical operations such as ``max`` or ``exp``. A full listing can be found
-    in ``function_parser.py``.
+    Note that for security, functions may only contain arithmetic, comparisons, conditional
+    expressions (``a if b else c``), numbers, variable names, and calls to a subset of functions.
+    These are mainly mathematical operations such as ``max`` or ``exp``. A full listing can be found
+    in ``function_parser.py``. Anything else, such as attribute access (``x.y``), indexing (``x[0]``)
+    or comprehensions, raises a ``ValueError``.
 
     A common usage pattern is to assemble a positional argument vector using the tuple of
     dependencies returned by ``parse_function``. For example:
@@ -185,16 +229,26 @@ def parse_function(fcn_str: str) -> tuple:
 
     :param fcn_str: A string containing a single Python expression
     :return: A tuple containing a function, and a deduplicated tuple of dependencies required by the function
+    :raises ValueError: If the function contains anything other than the supported syntax and functions
     """
 
-    assert "__" not in fcn_str, "Cannot use double underscores in functions"
-    assert len(fcn_str) < 1800  # Function string must be less than 1800 characters
+    if len(fcn_str) >= 1800:
+        raise ValueError(f"Functions must be less than 1800 characters long (function was {len(fcn_str)} characters)")
+
+    # Variable names cannot contain "__" in functions because ':' (e.g., in 'par:flow') is encoded as '___' below, so
+    # 'a___b' written directly would otherwise be read as 'a:b'. This is a naming rule, not a security check - the
+    # AST allow-list in _FunctionVisitor is what restricts what a function can do
+    if "__" in fcn_str:
+        raise ValueError(f"Cannot use double underscores in functions (function was '{fcn_str}')")
+
+    original_fcn_str = fcn_str
     fcn_str = fcn_str.replace(":", "___")
     fcn_ast = ast.parse(fcn_str, mode="eval")
     fcn_ast = _DivTransformer().visit(fcn_ast)
     fcn_ast = ast.fix_missing_locations(fcn_ast)
 
-    visitor = _FunctionVisitor(fcn_str)
+    # Validate the same tree that gets compiled below, after the Div transformation
+    visitor = _FunctionVisitor(original_fcn_str)
     visitor.visit(fcn_ast)
     dep_list = tuple(visitor.dep_list)
 

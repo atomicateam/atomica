@@ -2,6 +2,17 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [Unreleased]
+
+- Fixed a security issue where a function in a framework file could bypass the function parser's restrictions and run arbitrary Python code ([#572](https://github.com/atomicateam/atomica/issues/572)). Functions are now checked against an allow-list, and may only contain arithmetic, comparisons, conditional expressions (`a if b else c`), numbers, variable names, and calls to supported functions such as `max` or `exp`
+- Framework code names can no longer contain `.`
+
+*Backwards-compatibility notes*
+
+- Functions containing anything outside the allow-list now raise a `ValueError` when they are parsed, which for parameter functions happens when the framework is loaded. This includes attribute access (`x.y`), indexing (`x[0]`), lists and tuples, comprehensions, and keyword or starred (`*x`) arguments to supported functions. None of the frameworks distributed with Atomica use these
+- `parse_function` raises `ValueError` rather than `AssertionError` for all invalid functions, including those containing `__` or longer than 1800 characters
+- Frameworks with a code name (for a compartment, characteristic, parameter, interaction or population type) containing `.` now raise `InvalidFramework` when loaded. Such names could not previously be used in functions, because `x.y` was read as attribute access on `x`
+
 ## [1.32.3] - 2026-07-24
 
 - Added an additional MCP function to trace parameter dependencies
