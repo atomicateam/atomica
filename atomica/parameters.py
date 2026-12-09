@@ -96,7 +96,7 @@ class Parameter(NamedItem):
 
         return self.ts[pop_name].interpolate(tvec, method=self._interpolation_method)
 
-    def sample(self, constant: bool) -> None:
+    def sample(self, constant: bool, rng_sampler=None) -> None:
         """
         Perturb parameter based on uncertainties
 
@@ -105,11 +105,13 @@ class Parameter(NamedItem):
 
         :param constant: If True, time series will be perturbed by a single constant offset. If False,
                          a different perturbation will be applied to each time specific value independently.
+        :param rng_sampler: Optionally, a ``numpy.random.Generator`` to draw the perturbations from, so that sampling
+                            can be reproduced. If ``None``, numpy's global random state is used.
 
         """
 
         for k, ts in self.ts.items():
-            self.ts[k] = ts.sample(constant)
+            self.ts[k] = ts.sample(constant, rng_sampler=rng_sampler)
 
     def smooth(self, tvec, method="smoothinterp", pop_names=None, **kwargs):
         """
@@ -530,19 +532,21 @@ class ParameterSet(NamedItem):
 
         raise KeyError(f'Parameter "{name}" not found')
 
-    def sample(self, constant=True):
+    def sample(self, constant=True, rng_sampler=None):
         """
         Return a sampled copy of the ParameterSet
 
         :param constant: If True, time series will be perturbed by a single constant offset. If False,
                          a different perturbation will be applied to each time specific value independently.
+        :param rng_sampler: Optionally, a ``numpy.random.Generator`` to draw the perturbations from, so that sampling
+                            can be reproduced. If ``None``, numpy's global random state is used.
         :return: A new :class:`ParameterSet` with perturbed values
 
         """
 
         new = sc.dcp(self)
         for par in new.all_pars():
-            par.sample(constant)
+            par.sample(constant, rng_sampler=rng_sampler)
         return new
 
     def make_constant(self, year: float):

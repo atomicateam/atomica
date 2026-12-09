@@ -2,6 +2,16 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [Unreleased]
+
+- Added reproducible sampling. `Project.run_sampled_sims()` takes a `rand_seed` argument. Each sample is drawn from its own random number generator, seeded from a sequence derived from `rand_seed`, so the samples are the same whether they are run serially or in parallel.
+- Added a `start_sample` argument to `Project.run_sampled_sims()`, to generate samples starting partway through the sequence defined by `rand_seed`. Sample `i` is the same however many samples are run in one call, so a large set of samples can be run in chunks or one at a time.
+- `ParameterSet.sample()`, `ProgramSet.sample()` and the underlying `sample()` methods take an optional `rng_sampler` (a `numpy.random.Generator`).
+
+*Backwards-compatibility notes*
+
+- Without `rand_seed`, sampling uses numpy's global random state as before, and gives the same values for the same `np.random.seed()`.
+
 ## [1.32.3] - 2026-07-24
 
 - Added an additional MCP function to trace parameter dependencies
