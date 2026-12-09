@@ -9,6 +9,7 @@ This file records changes to the codebase grouped by version release. Unreleased
 - Functions can only contain numeric constants, which are treated as floats, and can no longer use the `%`, `//`, `@`, bitwise, `is` or `in` operators. This prevents functions such as `9**9**9` from hanging while computing very large integers ([#574](https://github.com/atomicateam/atomica/issues/574))
 - `rand` and `randn` can only be called without arguments in functions, because their arguments are array dimensions ([#575](https://github.com/atomicateam/atomica/issues/575))
 - The number of arguments to supported functions is checked when functions are parsed: exactly one for `exp`, `floor`, `cos`, `sin`, `sqrt` and `ln`, exactly two for `sdiv`, and at least one for `max` and `min`. Previously, a second argument to functions such as `exp` was treated by numpy as an output array to write to ([#576](https://github.com/atomicateam/atomica/issues/576))
+- The cache of parsed functions is now limited to 8192 entries, so that long-running processes do not accumulate parsed functions indefinitely ([#577](https://github.com/atomicateam/atomica/issues/577))
 
 *Backwards-compatibility notes*
 

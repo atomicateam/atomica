@@ -9,7 +9,7 @@ an executable Python representation.
 
 import ast
 import numpy as np
-from functools import reduce, cache
+from functools import reduce, lru_cache
 
 __all__ = ["parse_function"]
 
@@ -244,7 +244,10 @@ def _build_positional_function(dep_list, body):
     return ast.FunctionDef(name="_fcn", args=args, body=[ast.Return(value=body)], decorator_list=[])
 
 
-@cache
+# The cache is bounded so that long-running processes that parse functions from many frameworks (e.g., web
+# applications) do not accumulate parsed functions indefinitely. Individual frameworks typically have at most a few
+# hundred distinct functions
+@lru_cache(maxsize=8192)
 def parse_function(fcn_str: str) -> tuple:
     """
     Parses a string into a positional-call optimized Python function

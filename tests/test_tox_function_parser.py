@@ -148,6 +148,12 @@ def test_checks_run_with_optimizations():
     assert result.stdout.strip().endswith("rejected")
 
 
+def test_parse_cache_is_bounded():
+    # Parsed functions are cached, but the cache must not grow without limit (#577)
+    assert parse_function.cache_info().maxsize == 8192
+    assert parse_function("x+1") is parse_function("x+1")
+
+
 def test_code_names_cannot_contain_dots():
     F = at.ProjectFramework(at.LIBRARY_PATH / "sir_framework.xlsx")
     F._validate_names()  # Valid to begin with
