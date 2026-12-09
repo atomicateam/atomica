@@ -12,11 +12,15 @@ testdir = at.parent_dir()
 
 @pytest.fixture(scope="module")
 def project():
+    # Quieten the logger for these tests, and restore it afterwards so that later tests run in the
+    # same process (e.g. by the same pytest-xdist worker) see the original level
+    original_level = at.logger.level
     at.logger.setLevel(logging.ERROR)
     P = at.Project(framework=testdir / "test_uncertainty_framework.xlsx", databook=testdir / "test_uncertainty_databook.xlsx", do_run=False)
     progset = at.ProgramSet.from_spreadsheet(testdir / "test_uncertainty_high_progbook.xlsx", project=P)
     instructions = at.ProgramInstructions(start_year=2018, alloc=progset)
-    return P, progset, instructions
+    yield P, progset, instructions
+    at.logger.setLevel(original_level)
 
 
 def outputs(results) -> np.ndarray:
