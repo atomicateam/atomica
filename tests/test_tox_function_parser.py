@@ -80,11 +80,20 @@ def test_supported_functions(fcn_str, args, expected_deps, expected):
         "x @ y",
         "x is y",
         "x in y",
+        "rand(3)",  # Arguments to rand and randn are array dimensions (#575)
+        "randn(3, 3)",
+        "rand(x)",
     ],
 )
 def test_unsupported_functions(fcn_str):
     with pytest.raises((ValueError, SyntaxError)):
         parse_function(fcn_str)
+
+
+def test_random_functions_without_arguments():
+    for fcn_str in ["rand()", "-0.05*randn() + x"]:
+        fcn, deps = parse_function(fcn_str)
+        assert np.isscalar(fcn(*[1.0] * len(deps)))
 
 
 def test_constants_are_floats():

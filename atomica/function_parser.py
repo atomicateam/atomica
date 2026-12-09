@@ -122,6 +122,13 @@ _ALLOWED_NODES = (
     ast.GtE,
 )
 
+# The number of positional arguments that supported functions accept, as (minimum, maximum), where a maximum of None
+# means there is no limit. Calls to functions not listed here are not checked
+_ARGUMENT_COUNTS = {
+    "rand": (0, 0),  # Arguments to rand and randn are array dimensions, which would allow arbitrarily large allocations
+    "randn": (0, 0),
+}
+
 
 class _DivTransformer(ast.NodeTransformer):
     """
@@ -200,6 +207,11 @@ class _FunctionVisitor(ast.NodeVisitor):
     def visit_Call(self, node):
         if not (isinstance(node.func, ast.Name) and node.func.id in supported_functions):
             self._reject(node.func, "Calling something other than a supported function")
+        if node.func.id in _ARGUMENT_COUNTS:
+            n_min, n_max = _ARGUMENT_COUNTS[node.func.id]
+            n = len(node.args)
+            if n < n_min or (n_max is not None and n > n_max):
+                self._reject(node, f"Calling '{node.func.id}' with {n} argument{'' if n == 1 else 's'}")
         self.generic_visit(node)  # Keyword and starred arguments are rejected by generic_visit
 
 
