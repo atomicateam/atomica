@@ -19,6 +19,7 @@ FULLWIDTH_LOW_LINE = chr(0xFF3F)  # NFKC-normalises to "_" when Python parses an
         ("x+y", (2, 3), ("x", "y"), 5),
         ("exp(x)+y**2", (0, 3), ("x", "y"), 10),
         ("max(a,b,c)", (1, 5, 2), ("a", "b", "c"), 5),
+        ("max(x)", (4,), ("x",), 4),
         ("min(x, 0.5)", (2,), ("x",), 0.5),
         ("x/y", (0, 0), ("x", "y"), 0),  # Division uses sdiv, so 0/0 = 0
         ("a*b - c + d/e", (2, 3, 1, 4, 2), ("a", "b", "c", "d", "e"), 7),
@@ -83,6 +84,17 @@ def test_supported_functions(fcn_str, args, expected_deps, expected):
         "rand(3)",  # Arguments to rand and randn are array dimensions (#575)
         "randn(3, 3)",
         "rand(x)",
+        "exp(x, y)",  # A second argument to a numpy ufunc is an output array written to in place (#576)
+        "floor(x, y)",
+        "cos(x, y)",
+        "sin(x, y)",
+        "sqrt(x, y)",
+        "ln(x, y)",
+        "exp()",
+        "sdiv(x)",
+        "sdiv(x, y, z)",
+        "max()",
+        "min()",
     ],
 )
 def test_unsupported_functions(fcn_str):

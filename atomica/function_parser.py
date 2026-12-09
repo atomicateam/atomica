@@ -123,10 +123,22 @@ _ALLOWED_NODES = (
 )
 
 # The number of positional arguments that supported functions accept, as (minimum, maximum), where a maximum of None
-# means there is no limit. Calls to functions not listed here are not checked
+# means there is no limit. The population aggregations (SRC_POP_AVG etc.) are not listed because model.py handles them
+# separately, and they are never called as functions
 _ARGUMENT_COUNTS = {
     "rand": (0, 0),  # Arguments to rand and randn are array dimensions, which would allow arbitrarily large allocations
     "randn": (0, 0),
+    # The functions below are numpy ufuncs, for which a second positional argument is an output array that is written
+    # to in place, so they must have exactly one argument
+    "exp": (1, 1),
+    "floor": (1, 1),
+    "cos": (1, 1),
+    "sin": (1, 1),
+    "sqrt": (1, 1),
+    "ln": (1, 1),
+    "sdiv": (2, 2),
+    "max": (1, None),
+    "min": (1, None),
 }
 
 
