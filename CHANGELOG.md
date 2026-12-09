@@ -2,6 +2,23 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [1.32.6] - 2026-12-09
+
+- Fixed a security issue where a function in a framework file could bypass the function parser's restrictions and run arbitrary Python code ([#572](https://github.com/atomicateam/atomica/issues/572)). Functions are now checked against an allow-list, and may only contain arithmetic, comparisons, conditional expressions (`a if b else c`), numbers, variable names, and calls to supported functions such as `max` or `exp`
+- Framework code names can no longer contain `.`
+- Functions can only contain numeric constants, which are treated as floats, and can no longer use the `%`, `//`, `@`, bitwise, `is` or `in` operators. This prevents functions such as `9**9**9` from hanging while computing very large integers ([#574](https://github.com/atomicateam/atomica/issues/574))
+- `rand` and `randn` can only be called without arguments in functions, because their arguments are array dimensions ([#575](https://github.com/atomicateam/atomica/issues/575))
+- The number of arguments to supported functions is checked when functions are parsed: exactly one for `exp`, `floor`, `cos`, `sin`, `sqrt` and `ln`, exactly two for `sdiv`, and at least one for `max` and `min`. Previously, a second argument to functions such as `exp` was treated by numpy as an output array to write to ([#576](https://github.com/atomicateam/atomica/issues/576))
+- The cache of parsed functions is now limited to 8192 entries, so that long-running processes do not accumulate parsed functions indefinitely ([#577](https://github.com/atomicateam/atomica/issues/577))
+
+*Backwards-compatibility notes*
+
+- Functions containing anything outside the allow-list now raise a `ValueError` when they are parsed, which for parameter functions happens when the framework is loaded. This includes attribute access (`x.y`), indexing (`x[0]`), lists and tuples, comprehensions, and keyword or starred (`*x`) arguments to supported functions. None of the frameworks distributed with Atomica use these
+- `parse_function` raises `ValueError` rather than `AssertionError` for all invalid functions, including those containing `__` or longer than 1800 characters
+- Frameworks with a code name (for a compartment, characteristic, parameter, interaction or population type) containing `.` now raise `InvalidFramework` when loaded. Such names could not previously be used in functions, because `x.y` was read as attribute access on `x`
+- Functions containing strings, `True`, `False`, `None`, or the `%`, `//`, `@`, bitwise, `is` or `in` operators now raise a `ValueError` when parsed. Integer constants in functions are now converted to floats (e.g., `x**2` is evaluated as `x**2.0`), which does not change results for the frameworks distributed with Atomica
+- Functions that call `rand` or `randn` with arguments, or call other supported functions with the wrong number of arguments, now raise a `ValueError` when parsed
+
 ## [1.32.3] - 2026-07-24
 
 - Added an additional MCP function to trace parameter dependencies
