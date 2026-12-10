@@ -2,7 +2,7 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
-## [Unreleased]
+## [1.32.7] - 2026-12-10
 
 - Model initialisation now builds the system of compartment/characteristic setup values in framework order rather than set order, so results are bit-for-bit reproducible across Python processes regardless of `PYTHONHASHSEED`. Results may differ from previous runs at around the `1e-10` level
 
