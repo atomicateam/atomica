@@ -5,6 +5,7 @@ This file records changes to the codebase grouped by version release. Unreleased
 ## [1.32.7] - 2026-12-10
 
 - Model initialisation now builds the system of compartment/characteristic setup values in framework order rather than set order, so results are bit-for-bit reproducible across Python processes regardless of `PYTHONHASHSEED`. Results may differ from previous runs at around the `1e-10` level
+- Removed the `Pandas4Warning` deprecation warnings emitted by pandas 3.1 and later, by no longer using `inplace=True` with `set_index`, `reset_index` and `dropna`, and by only setting the `mode.chained_assignment` option on pandas versions earlier than 3.0
 
 ## [1.32.6] - 2026-12-09
 

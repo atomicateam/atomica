@@ -851,7 +851,7 @@ def _write_df(writer, formats, sheet_name, df, level_ordering):
         worksheet.write_string(row, 0, title, formats["center_bold"])
         row += 1
 
-        table.reset_index(level=level_ordering[0], drop=True, inplace=True)  # Drop the title column
+        table = table.reset_index(level=level_ordering[0], drop=True)  # Drop the title column
         table = table.reorder_levels(level_ordering[1:])
         for i in range(1, len(level_ordering)):
             table = table.reindex(order[level_ordering[i]], level=i - 1)

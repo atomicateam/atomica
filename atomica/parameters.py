@@ -666,7 +666,7 @@ class ParameterSet(NamedItem):
         excelfile = spreadsheet.pandas()
 
         df = pd.read_excel(excelfile, "Y-factors" if "Y-factors" in excelfile.sheet_names else 0)
-        df.set_index(["par", "pop"], inplace=True)
+        df = df.set_index(["par", "pop"])
 
         if df.index.duplicated().any():
             msg = "The calibration file contained duplicate entries:"

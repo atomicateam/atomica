@@ -947,7 +947,7 @@ class ProjectFramework:
 
             # Next, import each dataframe
             for _, from_row in df.iterrows():  # For each row in the transition matrix
-                from_row.dropna(inplace=True)
+                from_row = from_row.dropna()
                 from_comp = from_row.name
 
                 for to_comp, par_names in from_row.items():
@@ -1497,7 +1497,7 @@ def _sanitize_dataframe(df: pd.DataFrame, required_columns: list, defaults: dict
         # If a dataframe has been sanitized and an index column was set, then the index needs to be
         # restored first before re-sanitizing. If no index was assigned, then attempting to reset
         # the index will keep creating new columns, so we do not want to reset the index in that case
-        df.reset_index(inplace=True)
+        df = df.reset_index()
 
     # First check if there are any duplicate columns in the heading
     if len(set(df.columns)) < len(df.columns):
@@ -1508,7 +1508,7 @@ def _sanitize_dataframe(df: pd.DataFrame, required_columns: list, defaults: dict
     if set_index is not None:
         if set_index not in df.columns:
             raise InvalidFramework(f'Mandatory index column "{set_index}" is missing')
-        df.set_index(set_index, inplace=True)
+        df = df.set_index(set_index)
 
     if any(df.index.isna()):
         raise InvalidFramework('The first column contained an empty cell (this probably indicates that a "code name" was left empty)')
