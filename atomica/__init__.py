@@ -75,7 +75,10 @@ if sc.compareversions(scipy.__version__, "1.2.1") < 0:
 # Increase Framework performance by not calling garbage collection all the time
 import pandas as pd
 
-pd.set_option("mode.chained_assignment", None)
+# Suppress SettingWithCopyWarning on pandas < 3. From pandas 3.0, Copy-on-Write is always enabled, this option has
+# no effect, and setting it emits a deprecation warning from pandas 3.1
+if sc.compareversions(pd.__version__, "3.0.0") < 0:
+    pd.set_option("mode.chained_assignment", None)
 
 # Suppress openpyxl deprecation warnings
 import warnings

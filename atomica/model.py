@@ -1982,8 +1982,10 @@ class Population:
         # values for the compartments by solving the set of characteristics simultaneously
 
         # Build up the comps and characs containing the setup values in the databook - the `b` in `x=A*b`
-        characs_to_use = set(framework.characs.index[(framework.characs["setup weight"] > 0) & (framework.characs["population type"] == self.type)])
-        comps_to_use = set(framework.comps.index[(framework.comps["setup weight"] > 0) & (framework.comps["population type"] == self.type)])
+        # These are kept in framework order (not a set) so that the rows of the linear system, and hence
+        # the least squares solution, do not depend on string hash randomisation (PYTHONHASHSEED)
+        characs_to_use = list(framework.characs.index[(framework.characs["setup weight"] > 0) & (framework.characs["population type"] == self.type)])
+        comps_to_use = list(framework.comps.index[(framework.comps["setup weight"] > 0) & (framework.comps["population type"] == self.type)])
 
         b_vals = {}
         b_objs = {}

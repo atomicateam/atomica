@@ -2,6 +2,11 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [1.32.7] - 2026-12-10
+
+- Model initialisation now builds the system of compartment/characteristic setup values in framework order rather than set order, so results are bit-for-bit reproducible across Python processes regardless of `PYTHONHASHSEED`. Results may differ from previous runs at around the `1e-10` level
+- Removed the `Pandas4Warning` deprecation warnings emitted by pandas 3.1 and later, by no longer using `inplace=True` with `set_index`, `reset_index` and `dropna`, and by only setting the `mode.chained_assignment` option on pandas versions earlier than 3.0
+
 ## [1.32.6] - 2026-12-09
 
 - Fixed a security issue where a function in a framework file could bypass the function parser's restrictions and run arbitrary Python code ([#572](https://github.com/atomicateam/atomica/issues/572)). Functions are now checked against an allow-list, and may only contain arithmetic, comparisons, conditional expressions (`a if b else c`), numbers, variable names, and calls to supported functions such as `max` or `exp`
