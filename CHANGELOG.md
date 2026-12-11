@@ -4,7 +4,7 @@ This file records changes to the codebase grouped by version release. Unreleased
 
 ## [1.32.8] - 2026-12-11
 
-- Updated locked dependency versions: `certifi` 2026.10.18, `gitpython` 3.2.1, `nbconvert` 7.17.2, `opentelemetry-api` 1.45.2, `pillow` 13.0.0, `soupsieve` 4.0, and `tornado` 6.6.1 ([#563](https://github.com/atomicateam/atomica/pull/563), [#564](https://github.com/atomicateam/atomica/pull/564), [#566](https://github.com/atomicateam/atomica/pull/566), [#568](https://github.com/atomicateam/atomica/pull/568), [#569](https://github.com/atomicateam/atomica/pull/569), [#570](https://github.com/atomicateam/atomica/pull/570), [#571](https://github.com/atomicateam/atomica/pull/571))
+- Updated all locked dependency versions in `uv.lock` to their latest releases. This includes the Dependabot updates for `certifi`, `gitpython`, `nbconvert`, `opentelemetry-api`, `pillow`, `soupsieve` and `tornado` ([#563](https://github.com/atomicateam/atomica/pull/563), [#564](https://github.com/atomicateam/atomica/pull/564), [#566](https://github.com/atomicateam/atomica/pull/566), [#568](https://github.com/atomicateam/atomica/pull/568), [#569](https://github.com/atomicateam/atomica/pull/569), [#570](https://github.com/atomicateam/atomica/pull/570), [#571](https://github.com/atomicateam/atomica/pull/571)), as well as `pandas` 3.1, `sciris` 3.7 and `mcp` 2.3
 
 ## [1.32.7] - 2026-12-10
 
