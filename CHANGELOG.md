@@ -2,6 +2,11 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [1.32.8] - 2026-12-11
+
+- Updated all locked dependency versions in `uv.lock` to their latest releases. This includes the Dependabot updates for `certifi`, `gitpython`, `nbconvert`, `opentelemetry-api`, `pillow`, `soupsieve` and `tornado` ([#563](https://github.com/atomicateam/atomica/pull/563), [#564](https://github.com/atomicateam/atomica/pull/564), [#566](https://github.com/atomicateam/atomica/pull/566), [#568](https://github.com/atomicateam/atomica/pull/568), [#569](https://github.com/atomicateam/atomica/pull/569), [#570](https://github.com/atomicateam/atomica/pull/570), [#571](https://github.com/atomicateam/atomica/pull/571)), as well as `pandas` 3.1, `sciris` 3.7 and `mcp` 2.3
+- Added a test that the MCP server can be started with `python -m atomica.mcp` and completes the MCP handshake
+
 ## [1.32.7] - 2026-12-10
 
 - Model initialisation now builds the system of compartment/characteristic setup values in framework order rather than set order, so results are bit-for-bit reproducible across Python processes regardless of `PYTHONHASHSEED`. Results may differ from previous runs at around the `1e-10` level
