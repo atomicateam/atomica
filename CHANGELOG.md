@@ -2,6 +2,17 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [1.32.9] - 2026-12-14
+
+- `at.start_logging()` no longer replaces `sys.exc_info`. Previously, any call to `sys.exc_info()` after logging was started (by Atomica, other libraries or test tools) wrote an `UNCAUGHT EXCEPTION` entry to the log, including for exceptions that had been handled, or with `NoneType: None` when there was no exception ([#583](https://github.com/atomicateam/atomica/issues/583))
+- Uncaught exceptions are now written to the log file by a `sys.excepthook` that then calls the previously installed hook, so the traceback is still shown as usual. Under IPython and Jupyter, exceptions raised in a cell are logged using an IPython custom exception handler instead
+- `at.stop_logging()` now restores the previous exception hooks, and starting logging again no longer adds additional hooks
+
+*Backwards-compatibility notes*
+
+- Uncaught exceptions are now written only to the log file by Atomica's hook, rather than also being printed through the `atomica` logger's console handlers. The traceback is instead printed by the previous exception hook (Python's default hook, or IPython), so it still appears on the console once
+- If an IPython custom exception handler has already been registered with `set_custom_exc()`, Atomica does not replace it, and exceptions in IPython cells are not written to the log file
+
 ## [1.32.8] - 2026-12-11
 
 - Updated all locked dependency versions in `uv.lock` to their latest releases. This includes the Dependabot updates for `certifi`, `gitpython`, `nbconvert`, `opentelemetry-api`, `pillow`, `soupsieve` and `tornado` ([#563](https://github.com/atomicateam/atomica/pull/563), [#564](https://github.com/atomicateam/atomica/pull/564), [#566](https://github.com/atomicateam/atomica/pull/566), [#568](https://github.com/atomicateam/atomica/pull/568), [#569](https://github.com/atomicateam/atomica/pull/569), [#570](https://github.com/atomicateam/atomica/pull/570), [#571](https://github.com/atomicateam/atomica/pull/571)), as well as `pandas` 3.1, `sciris` 3.7 and `mcp` 2.3

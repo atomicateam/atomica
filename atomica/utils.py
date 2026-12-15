@@ -9,6 +9,7 @@ import itertools
 import logging
 import os
 import re
+import sys
 import time
 import zlib
 from bisect import bisect_right, bisect_left
@@ -970,24 +971,8 @@ def start_logging(fname: str, reset=False) -> None:
     logger.critical(datetime.now())
     logger.critical("-" * 80)
 
-    # We also want uncaught exceptions (in the main process) to appear in the log
-    # Based on https://stackoverflow.com/a/57587758 by Nabs
-    def log_exception(exctype, value, traceback):
-        logger.error("UNCAUGHT EXCEPTION", exc_info=(exctype, value, traceback))
-
-    def attach_hook(hook_func, run_func):
-        def inner(*args, **kwargs):
-            local_args = run_func()
-            hook_func(*local_args)
-            return run_func(*args, **kwargs)
-
-        return inner
-
-    if not reset:  # do not double up on error messages
-        import sys
-
-        sys.exc_info = attach_hook(log_exception, sys.exc_info)
-        sys.excepthook = log_exception
+    # Also write uncaught exceptions (in the main process) to the log file
+    _install_exception_logging()
 
 
 def stop_logging() -> None:
@@ -1000,12 +985,118 @@ def stop_logging() -> None:
 
     """
 
-    for handler in logger.handlers:
+    _uninstall_exception_logging()
+
+    for handler in list(logger.handlers):  # Iterate over a copy because handlers are removed in the loop
         if handler.name == "atomica_file_handler":
             handler.close()
             logger.removeHandler(handler)
-            # Don't terminate the loop, if by some change there is more than one handler
+            # Don't terminate the loop, if by some chance there is more than one handler
             # (not supposed to happen though) then we would want to close them all
+
+
+# Hooks installed by `start_logging()` to write uncaught exceptions to the log file. The previous hooks
+# are stored so that `stop_logging()` can restore them. These are None when the hooks are not installed.
+_previous_excepthook = None
+_previous_ipython_custom_exc = None
+_IPYTHON_EXCEPTION_TYPES = (Exception,)  # Exceptions in IPython cells that are logged. Also used to check that Atomica's handler is still set
+
+
+def _log_uncaught_exception(exc_type, exc_value, exc_tb) -> None:
+    """
+    Write an uncaught exception to the Atomica log file
+
+    The exception is only written to the file handler, because the previous exception hook will
+    display it on the console as usual.
+    """
+
+    record = logger.makeRecord(logger.name, logging.ERROR, __file__, 0, "UNCAUGHT EXCEPTION", None, (exc_type, exc_value, exc_tb))
+    for handler in logger.handlers:
+        if handler.name == "atomica_file_handler":
+            handler.handle(record)
+
+
+def _atomica_excepthook(exc_type, exc_value, exc_tb) -> None:
+    """
+    ``sys.excepthook`` that logs uncaught exceptions and then calls the previous hook
+    """
+
+    _log_uncaught_exception(exc_type, exc_value, exc_tb)
+    previous = _previous_excepthook if _previous_excepthook is not None else sys.__excepthook__
+    previous(exc_type, exc_value, exc_tb)
+
+
+def _atomica_ipython_exception_handler(shell, exc_type, exc_value, exc_tb, tb_offset=None):
+    """
+    IPython custom exception handler that logs exceptions raised in a cell and then shows the traceback
+
+    IPython does not call ``sys.excepthook`` for exceptions raised when running code in a cell, so
+    this handler is registered with ``InteractiveShell.set_custom_exc()`` instead.
+    """
+
+    _log_uncaught_exception(exc_type, exc_value, exc_tb)
+    shell.showtraceback((exc_type, exc_value, exc_tb), tb_offset=tb_offset)
+
+
+def _get_ipython_shell():
+    """
+    Return the running IPython shell, or None if not running under IPython
+
+    IPython is not imported if it has not been imported already.
+    """
+
+    ipython = sys.modules.get("IPython")
+    if ipython is None:
+        return None
+    try:
+        return ipython.get_ipython()
+    except Exception:
+        return None
+
+
+def _install_exception_logging() -> None:
+    """
+    Install hooks so that uncaught exceptions are written to the log file
+
+    This does nothing if the hooks have already been installed.
+    """
+
+    global _previous_excepthook, _previous_ipython_custom_exc
+
+    if sys.excepthook is not _atomica_excepthook:
+        _previous_excepthook = sys.excepthook
+        sys.excepthook = _atomica_excepthook
+
+    shell = _get_ipython_shell()
+    if shell is not None and _previous_ipython_custom_exc is None:
+        if shell.custom_exceptions:
+            # IPython only supports one custom exception handler, so do not replace one that is already set
+            logger.debug("An IPython custom exception handler is already set, so exceptions in IPython cells will not be written to the log file")
+        else:
+            _previous_ipython_custom_exc = (shell, shell.custom_exceptions, shell.CustomTB)
+            shell.set_custom_exc(_IPYTHON_EXCEPTION_TYPES, _atomica_ipython_exception_handler)
+
+
+def _uninstall_exception_logging() -> None:
+    """
+    Restore the exception hooks that were in place before `start_logging()` was called
+
+    A hook is only restored if Atomica's hook is still the one in use. If other code has since
+    replaced it, the other code's hook is left in place.
+    """
+
+    global _previous_excepthook, _previous_ipython_custom_exc
+
+    if sys.excepthook is _atomica_excepthook:
+        sys.excepthook = _previous_excepthook if _previous_excepthook is not None else sys.__excepthook__
+    _previous_excepthook = None
+
+    if _previous_ipython_custom_exc is not None:
+        shell, custom_exceptions, custom_tb = _previous_ipython_custom_exc
+        if shell.custom_exceptions is _IPYTHON_EXCEPTION_TYPES:
+            shell.custom_exceptions = custom_exceptions
+            shell.CustomTB = custom_tb
+        _previous_ipython_custom_exc = None
 
 
 def get_sigfigs_necessary(x, y, min_sigfigs: int = 2) -> int:
