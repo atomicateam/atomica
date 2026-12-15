@@ -2,7 +2,7 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
-## [Unreleased]
+## [1.32.10] - 2026-12-15
 
 - Fixed parameter functions failing with `KeyError: '__import__'` when numpy emitted a warning while they were evaluated (e.g., `0*inf` or `ln(0)`). The warning is now displayed as usual ([#587](https://github.com/atomicateam/atomica/issues/587))
 
