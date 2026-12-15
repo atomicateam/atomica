@@ -134,7 +134,38 @@ def test_mcp_errors():
         pass
 
 
+def test_mcp_server_startup():
+    # Light smoke test that the server can be launched with `python -m atomica.mcp` and completes the
+    # MCP handshake over stdio. This mainly checks that the installed `mcp` package and its dependencies
+    # are compatible with how Atomica constructs and runs the server; the tools themselves are tested above.
+    import asyncio
+    import sys
+    from pathlib import Path
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    import atomica.mcp.skills
+
+    async def check_server():
+        params = StdioServerParameters(command=sys.executable, args=["-m", "atomica.mcp"])
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                init = await session.initialize()
+                assert init.server_info.name == "atomica"
+
+                tools = {t.name for t in (await session.list_tools()).tools}
+                assert "list_variables" in tools
+
+                prompts = {p.name for p in (await session.list_prompts()).prompts}
+                skills = {f.stem for f in Path(atomica.mcp.skills.__file__).parent.glob("*.md")}
+                assert prompts == skills
+
+    asyncio.run(asyncio.wait_for(check_server(), timeout=120))
+
+
 if __name__ == "__main__":
+    test_mcp_server_startup()
     test_mcp_get_populations()
     test_mcp_get_data_values()
     test_mcp_get_data_values_connection()
