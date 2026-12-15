@@ -8,6 +8,7 @@ an executable Python representation.
 """
 
 import ast
+import builtins
 import numpy as np
 from functools import reduce, lru_cache
 
@@ -140,6 +141,14 @@ _ARGUMENT_COUNTS = {
     "max": (1, None),
     "min": (1, None),
 }
+
+# The builtins available to parsed functions. Function expressions cannot refer to builtins - _FunctionVisitor only
+# lets them refer to their own arguments and to supported_functions - so this is used only by the interpreter itself.
+# When a function triggers a warning (e.g., numpy's 'invalid value encountered in multiply' for 0*inf), displaying the
+# warning imports modules using the builtins of the frame that raised it, which is the parsed function (#587). An empty
+# dict makes that import fail with KeyError: '__import__', so only '__import__' is provided. This is not a security
+# boundary: the AST allow-list is (#572)
+_FUNCTION_BUILTINS = {"__import__": builtins.__import__}
 
 
 class _DivTransformer(ast.NodeTransformer):
@@ -307,7 +316,7 @@ def parse_function(fcn_str: str) -> tuple:
     func_def = _build_positional_function(dep_list, fcn_ast.body)
     module = ast.fix_missing_locations(ast.Module(body=[func_def], type_ignores=[]))
     compiled_code = compile(module, filename="<ast>", mode="exec")
-    namespace = {"__builtins__": {}, **supported_functions}
+    namespace = {"__builtins__": _FUNCTION_BUILTINS, **supported_functions}
     exec(compiled_code, namespace)
 
     return namespace["_fcn"], dep_list
