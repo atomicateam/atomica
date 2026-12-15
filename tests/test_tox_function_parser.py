@@ -162,3 +162,37 @@ def test_code_names_cannot_contain_dots():
     F.pars = F.pars.rename(index={par_name: par_name + ".x"})
     with pytest.raises(at.InvalidFramework):
         F._validate_names()
+
+
+def test_numpy_warnings_in_functions():
+    # A numpy warning raised while a parsed function runs must be shown as a warning, not fail with
+    # KeyError: '__import__' because displaying it imports modules using the function's empty builtins (#587).
+    # It runs in a subprocess because pytest replaces the default warning display, which hides the failure
+    code = (
+        "import warnings\n"
+        "import numpy as np\n"
+        "from atomica.function_parser import parse_function\n"
+        "warnings.simplefilter('always')\n"
+        "fcn, _ = parse_function('a*b')\n"
+        "print(fcn(np.array([np.inf]), np.array([0.0]))[0])\n"
+        "fcn, _ = parse_function('ln(a)')\n"
+        "print(fcn(0.0))\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.split() == ["nan", "-inf"]
+    assert "RuntimeWarning: invalid value encountered in multiply" in result.stderr
+    assert "RuntimeWarning: divide by zero encountered in log" in result.stderr
+
+
+@pytest.mark.parametrize("name", ["import", "builtins", "build_class"])
+def test_builtin_dunder_names_are_not_reachable(name):
+    # Functions get a builtins dict containing '__import__' (#587). Names in a function, including ones that
+    # NFKC-normalise to a dunder name, must still only refer to the function's own arguments, and calling them must be
+    # rejected, so that nothing in the builtins can be reached (#572)
+    U = FULLWIDTH_LOW_LINE
+    dunder = f"_{U}{name}_{U}"
+    fcn, deps = parse_function(dunder)
+    assert deps == (f"__{name}__",)
+    assert fcn("argument") == "argument"
+    with pytest.raises(ValueError):
+        parse_function(dunder + "('os')")

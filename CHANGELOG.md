@@ -2,6 +2,10 @@
 
 This file records changes to the codebase grouped by version release. Unreleased changes are generally only present during development (relevant parts of the changelog can be written and saved in that section before a version number has been assigned)
 
+## [Unreleased]
+
+- Fixed parameter functions failing with `KeyError: '__import__'` when numpy emitted a warning while they were evaluated (e.g., `0*inf` or `ln(0)`). The warning is now displayed as usual ([#587](https://github.com/atomicateam/atomica/issues/587))
+
 ## [1.32.9] - 2026-12-14
 
 - `at.start_logging()` no longer replaces `sys.exc_info`. Previously, any call to `sys.exc_info()` after logging was started (by Atomica, other libraries or test tools) wrote an `UNCAUGHT EXCEPTION` entry to the log, including for exceptions that had been handled, or with `NoneType: None` when there was no exception ([#583](https://github.com/atomicateam/atomica/issues/583))
