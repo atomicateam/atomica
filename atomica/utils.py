@@ -649,6 +649,13 @@ class TimeSeries:
         self._sampled = False
         return None
 
+
+# Only these AST node types may appear in a plot specification on the "Plots" sheet of a framework. The tree is then
+# evaluated with ast.literal_eval, which never runs code, but which would also accept tuples, sets, complex numbers etc.
+# These are explicit checks rather than asserts so that they remain in place when Python runs with -O
+_ALLOWED_PLOT_NODES = (ast.Expression, ast.Dict, ast.List, ast.Load, ast.Constant)
+
+
 def evaluate_plot_string(plot_string: str):
     """
     Evaluate a plotting output specification
@@ -670,22 +677,32 @@ def evaluate_plot_string(plot_string: str):
     This will only happen if tokens associated with dicts and lists are present -
     otherwise the original string will just be returned directly
 
+    Only lists, dicts and constants are allowed (e.g., not variables, function calls, tuples or dictionary unpacking).
+    The string is never executed, so a framework file cannot run code through its plots.
+
     :param plot_string: A string representation of Python structures (e.g., lists, dicts)
-    :return: Evaluated expression, the same as if it has originally been entered in a .py file
+    :return: The original string, or the list or dict it represents
+    :raises ValueError: If the string contains anything other than lists, dicts and constants
     """
 
-    if "{" in plot_string or "[" in plot_string:
-        # Evaluate the string to set lists and dicts - do at least a little validation
-        assert "__" not in plot_string, "Cannot use double underscores in functions"
-        assert len(plot_string) < 1800  # Function string must be less than 1800 characters
-        fcn_ast = ast.parse(plot_string, mode="eval")
-        for node in ast.walk(fcn_ast):
-            if not (node is fcn_ast):
-                assert isinstance(node, ast.Dict) or isinstance(node, ast.List) or isinstance(node, ast.Load) or isinstance(node, ast.Constant), "Only allowed to initialize lists and dicts of strings here"
-        compiled_code = compile(fcn_ast, filename="<ast>", mode="eval")
-        return eval(compiled_code)
-    else:
+    if "{" not in plot_string and "[" not in plot_string:
         return plot_string
+
+    # This is not a security check - the allow-list below is - but it is kept for consistency with parameter functions
+    if "__" in plot_string:
+        raise ValueError(f"Cannot use double underscores in plot specifications (plot was '{plot_string}')")
+    if len(plot_string) >= 1800:
+        raise ValueError(f"Plot specifications must be less than 1800 characters long (plot was {len(plot_string)} characters)")
+
+    tree = ast.parse(plot_string, mode="eval")
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED_PLOT_NODES):
+            raise ValueError(f"{type(node).__name__} ('{ast.unparse(node)}') is not supported in plot specifications (plot was '{plot_string}')")
+        if isinstance(node, ast.Dict) and None in node.keys:
+            # '{**x}' is a Dict node with a key of None, which ast.literal_eval would reject with an unclear message
+            raise ValueError(f"Dictionary unpacking ('**') is not supported in plot specifications (plot was '{plot_string}')")
+
+    return ast.literal_eval(tree)
 
 
 def format_duration(t: float, pluralize=False) -> str:

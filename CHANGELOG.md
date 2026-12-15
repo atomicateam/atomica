@@ -5,6 +5,13 @@ This file records changes to the codebase grouped by version release. Unreleased
 ## [1.32.10] - 2026-12-15
 
 - Fixed parameter functions failing with `KeyError: '__import__'` when numpy emitted a warning while they were evaluated (e.g., `0*inf` or `ln(0)`). The warning is now displayed as usual ([#587](https://github.com/atomicateam/atomica/issues/587))
+- Fixed a security issue where a plot specification on the "Plots" sheet of a framework file could run arbitrary Python code when Python was run with optimisations enabled (`-O`, `-OO` or `PYTHONOPTIMIZE`). Plot specifications were checked with `assert` statements, which are removed under optimisation, and then evaluated with `eval()`. They are now checked against an allow-list using explicit exceptions and evaluated with `ast.literal_eval()`, so they are never executed
+- Errors in plot specifications now include the plot string, so the row on the "Plots" sheet can be identified
+
+*Backwards-compatibility notes*
+
+- Invalid plot specifications now raise `ValueError` rather than `AssertionError`
+- Dictionary unpacking (e.g., `{**{'Cases': ['inf']}}`) is no longer supported in plot specifications. No framework in the repository used it
 
 ## [1.32.9] - 2026-12-14
 
