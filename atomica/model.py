@@ -365,7 +365,8 @@ class Compartment(Variable):
             # for every person in the compartment, we now have probabilities for each possible outflow or staying as the remainder
             stays = max(0.0, 1.0 - outflow)
             rescaled_frac_flows = [rescale * link._cache for link in self.outlinks] + [stays]
-            number_outflows = self.rng_sampler.multinomial(self[ti], rescaled_frac_flows, size=1)[0]
+            # Round to a whole number of people: numpy's multinomial truncates non-integers (e.g. 2.9999999999999996 -> 2)
+            number_outflows = self.rng_sampler.multinomial(int(round(self[ti])), rescaled_frac_flows, size=1)[0]
             for ln, link in enumerate(self.outlinks):
                 link.vals[ti] = number_outflows[ln]
                 self._cached_outflow += link.vals[ti]
@@ -540,7 +541,12 @@ class JunctionCompartment(Compartment):
             if self.duration_group:
                 raise Exception("Need to implement code here to make sure outflows from EACH part of the duration group are integers")
             else:
-                outflow_fractions = self.rng_sampler.multinomial(net_inflow, outflow_fractions, size=1)[0] / net_inflow
+                # Draw whole-number counts and assign them directly. Converting back via counts / net_inflow * net_inflow
+                # isn't exact in floating point (e.g. (1/49)*49 = 0.9999999999999999), which later truncates to 0 people
+                outflow_counts = self.rng_sampler.multinomial(int(round(net_inflow)), outflow_fractions, size=1)[0]
+                for count, link in zip(outflow_counts, self.outlinks):
+                    link.vals[ti] = count
+                return
 
         # Finally, assign the inflow to the outflow proportionately
         for frac, link in zip(outflow_fractions, self.outlinks):
@@ -570,7 +576,12 @@ class JunctionCompartment(Compartment):
 
             # assign outflow stochastically to compartments based on the probabilities
             if self.multinomial:
-                outflow_fractions = self.rng_sampler.multinomial(self.vals[0], outflow_fractions, size=1)[0] / self.vals[0]
+                # Round to whole people and add the counts directly, avoiding the float error of counts / n * n
+                outflow_counts = self.rng_sampler.multinomial(int(round(self.vals[0])), outflow_fractions, size=1)[0]
+                for count, link in zip(outflow_counts, self.outlinks):
+                    link.dest[0] += count
+                self.vals[0] = 0.0
+                return
 
             # Assign the inflow directly to the outflow compartments
             # This is done using the [] indexing on the downstream compartment so it is agnostic
@@ -615,6 +626,14 @@ class ResidualJunctionCompartment(JunctionCompartment):
             total_outflow = sum(outflow_fractions)
             if total_outflow > 1:
                 outflow_fractions = [frac / total_outflow for frac in outflow_fractions]
+            if self.multinomial and net_inflow > 0.0:
+                # Stochastic run: the residual link (parameter None) gets the leftover probability, as in the vector path
+                probabilities = [max(0.0, 1.0 - sum(outflow_fractions)) if link.parameter is None else frac for frac, link in zip(outflow_fractions, self.outlinks)]
+                probabilities = [prob / sum(probabilities) for prob in probabilities]  # Must sum to 1 so the junction fully empties
+                outflow_counts = self.rng_sampler.multinomial(int(round(net_inflow)), probabilities)
+                for count, link in zip(outflow_counts, self.outlinks):
+                    link.vals[ti] = count
+                return
 
             outflows = [net_inflow * frac for frac in outflow_fractions]
             residual = net_inflow - sum(outflows)  # Subtract summed outflows to conserve quantities, matching the array path
@@ -653,8 +672,11 @@ class ResidualJunctionCompartment(JunctionCompartment):
                 outflow_fractions[residual_link_index] = max(0, 1 - outflow_fractions.sum())
             else:  # Probabilities have to sum to one as we have to flush the junction, and multinomials probabilities should sum to 1
                 outflow_fractions = outflow_fractions / outflow_fractions.sum()
-
-            outflow_fractions = self.rng_sampler.multinomial(np.round(net_inflow).astype(int), outflow_fractions, size=1)[0] / (net_inflow)
+            # Assign whole-number counts directly; dividing by net_inflow and multiplying back isn't exact in floating point
+            outflow_counts = self.rng_sampler.multinomial(np.round(net_inflow).astype(int), outflow_fractions, size=1)[0]
+            for count, link in zip(outflow_counts, self.outlinks):
+                link._vals[:, ti] = count  # Duration-group links store flows in TimedLink._vals
+            return
 
         # Calculate outflows
         outflow = net_inflow.reshape(-1, 1) * outflow_fractions.reshape(1, -1)
@@ -692,8 +714,15 @@ class ResidualJunctionCompartment(JunctionCompartment):
                 has_residual = False
 
             # assign outflow stochastically to compartments based on the probabilities
-            if self.multinomial and total_outflow > 0.0:
-                outflow_fractions = self.rng_sampler.multinomial(self.vals[0], outflow_fractions, size=1)[0] / (self.vals[0] * sum(outflow_fractions))
+            if self.multinomial:
+                # Residual link gets the leftover probability explicitly (numpy would otherwise give it to the last link)
+                probabilities = np.array([max(0.0, 1.0 - total_outflow) if link.parameter is None else frac for frac, link in zip(outflow_fractions, self.outlinks)])
+                probabilities /= probabilities.sum()  # Must sum to 1 so the junction fully empties
+                outflow_counts = self.rng_sampler.multinomial(int(round(self.vals[0])), probabilities)
+                for count, link in zip(outflow_counts, self.outlinks):
+                    link.dest[0] += count
+                self.vals[0] = 0.0
+                return
 
             # Assign the inflow directly to the outflow compartments
             # This is done using the [] indexing on the downstream compartment so it is agnostic
